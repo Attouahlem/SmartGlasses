@@ -28,3 +28,9 @@ npx expo prebuild --platform android
 npx expo run:android --variant release
 ```
 Requires Node.js, Android Studio (SDK + JDK). On Windows, build from a short path (e.g. `C:\sg\app`) to avoid long-path errors.
+
+## Model training (Google Colab)
+`training/` holds 3 notebooks to fine-tune YOLOv8n on COCO at 320 px and export the TFLite file used by the app:
+1. `1_prepare_coco.ipynb`: download a COCO subset and convert it to YOLO format
+2. `2_finetune_yolov8.ipynb`: fine-tune (with resume support)
+3. `3_evaluate_export.ipynb`: before/after comparison, TFLite export, shape check `[1, 84, 2100]`
