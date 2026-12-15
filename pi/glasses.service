@@ -1,0 +1,14 @@
+[Unit]
+Description=Smart glasses service
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+User=pi
+WorkingDirectory=/home/pi/glasses
+ExecStart=/home/pi/glasses/venv/bin/python /home/pi/glasses/glasses.py
+Restart=always
+RestartSec=3
+
+[Install]
+WantedBy=multi-user.target

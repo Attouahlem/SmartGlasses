@@ -1,0 +1,25 @@
+# Dependencies & builds
+node_modules/
+app/android/
+app/ios/
+.expo/
+dist/
+*.apk
+*.aab
+*.log
+__pycache__/
+*.pyc
+venv/
+.cxx/
+
+# Local tool settings
+.claude/
+.vscode/
+.DS_Store
+.env*
+*.jks
+*.keystore
+
+# Gradle build output
+build/
+.gradle/

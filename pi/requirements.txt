@@ -1,0 +1,8 @@
+gpiozero
+lgpio
+websockets>=12
+smbus2
+pyserial
+pynmea2
+adafruit-circuitpython-dht
+adafruit-blinka
