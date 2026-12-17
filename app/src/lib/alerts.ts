@@ -1,6 +1,6 @@
 /**
  * Automatic alerts:
- *  - battery: SMS to the guardian (level + map link) when the battery drops to 20 % and to 10 %;
+ *  - battery: spoken warning at 20 % and at 10 %; SMS to the guardian (level + map link) at 20 %;
  *  - emergency: after a fall (MPU-6050 on the glasses) or a voice "SOS", a cancellable
  *    15-second countdown, then SMS with the location + automatic phone call.
  */
@@ -33,6 +33,11 @@ async function onBatteryLevel(level: number) {
   lastLevel = pct;
   if (crossed == null) return;
   sent.add(crossed);
+  // 20 %: voice + SMS to the guardian; 10 %: voice only (the guardian already knows)
+  if (crossed === 10) {
+    if (getSettings().batteryAlerts) sayNow(t().batteryLow(pct));
+    return;
+  }
   await batteryAlert(pct);
 }
 

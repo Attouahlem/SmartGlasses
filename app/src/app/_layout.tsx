@@ -13,7 +13,7 @@ import { t, useT } from '@/lib/i18n';
 import { requestLocationPermission } from '@/lib/location';
 import { startReminders } from '@/lib/reminders';
 import { getSettings, subscribeSettings } from '@/lib/settings';
-import { runCommand } from '@/lib/controller';
+import { onHandsFreeHeard } from '@/lib/controller';
 import { logVoiceSetup, startHandsFree, stopHandsFree } from '@/lib/voice';
 import { isScanning, objectAheadRecently } from '@/lib/scan';
 import { say, sayNow } from '@/lib/speech';
@@ -34,14 +34,22 @@ async function boot() {
   void logVoiceSetup();
   // always-on microphone (can be turned off in settings)
   const applyHandsFree = () =>
-    getSettings().handsFree ? void startHandsFree((text) => runCommand(text, true)) : stopHandsFree();
+    getSettings().handsFree ? void startHandsFree(onHandsFreeHeard) : stopHandsFree();
   subscribeSettings(applyHandsFree);
   applyHandsFree();
   onGlassesEvent((e) => {
     if (e.type === 'connection') void sayNow(e.connected ? t().glassesConnected : t().glassesLost);
     if (e.type === 'obstacle') {
-      // Queued, not urgent: it must not cut off object names. At most one every 8 s.
       const now = Date.now();
+      // Very close: top priority, it interrupts anything being said (translation, guidance…).
+      if (e.distanceCm < 60) {
+        if (now - lastObstacleSpeech > 4000) {
+          lastObstacleSpeech = now;
+          void sayNow(t().obstacleNear(e.distanceCm));
+        }
+        return;
+      }
+      // Otherwise queued, not urgent: it must not cut off object names. At most one every 8 s.
       if (now - lastObstacleSpeech > 8000 && !isScanning()) {
         lastObstacleSpeech = now;
         // nothing seen by the camera in the middle → most likely a wall

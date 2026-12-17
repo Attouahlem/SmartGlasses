@@ -1,18 +1,21 @@
 import { CameraView, useCameraPermissions } from 'expo-camera';
 import { useIsFocused } from 'expo-router';
 import { useEffect, useRef, useState } from 'react';
-import { StyleSheet, Text, View } from 'react-native';
+import { Pressable, StyleSheet, Text, View } from 'react-native';
 
 import { Button, C, R, S, Screen, Stat, StatusPill, Txt, useDir } from '@/components/kit';
 import { DANGER as DANGER_LABELS, labelName } from '@/i18n/labels';
-import { controls } from '@/lib/controller';
+import { controls, runCommand } from '@/lib/controller';
+import { startSos } from '@/lib/alerts';
 import { detect, loadDetector, loadSceneDetector, rangeOf, sideOf, type Detection } from '@/lib/detector';
-import { sendToGlasses, useGlasses } from '@/lib/glasses';
+import { getGlassesStatus, sendToGlasses, useGlasses } from '@/lib/glasses';
 import { addHistory } from '@/lib/history';
 import { t, useT } from '@/lib/i18n';
 import { getPosition, type Pos } from '@/lib/location';
 import { getSettings, useSettings } from '@/lib/settings';
-import { setSeenNow } from '@/lib/ask';
+import { answer, setSeenNow } from '@/lib/ask';
+import { onTargetFrame, stopTarget, useTarget } from '@/lib/target';
+import { sayWeather } from '@/lib/weather';
 import { stopNav, useNav } from '@/lib/nav';
 import { markObjectAhead, scanWay } from '@/lib/scan';
 import { say, sayNow } from '@/lib/speech';
@@ -25,6 +28,7 @@ export default function GuideScreen() {
   const { lang } = useSettings();
   const glasses = useGlasses();
   const nav = useNav();
+  const target = useTarget();
   const { row } = useDir();
   const focused = useIsFocused();
   const [perm, requestPerm] = useCameraPermissions();
@@ -75,8 +79,9 @@ export default function GuideScreen() {
           // doors / stairs model on every other photo, to keep the loop fast
           const found = await detect(photo.uri, frame % 2 === 0);
           setDets(found);
-          setSeenNow(found.map((d) => d.label));
+          setSeenNow(found);
           setScanError('');
+          onTargetFrame(found, getGlassesStatus().distanceCm);
           await announce(found);
         }
       } catch (e) {
@@ -89,31 +94,50 @@ export default function GuideScreen() {
     }
   }
 
-  async function start() {
+  async function start(silent = false) {
     if (runningRef.current) return;
     if (!perm?.granted && !(await requestPerm()).granted) return;
     runningRef.current = true;
     setRunning(true);
-    void sayNow(t().guideStarted);
+    if (!silent) void sayNow(t().guideStarted);
     void loop();
   }
 
-  async function stop() {
+  async function stop(silent = false) {
     if (!runningRef.current) return;
     runningRef.current = false;
     setRunning(false);
     setDets([]);
-    void sayNow(t().guideStopped);
+    stopTarget(false);
+    if (!silent) void sayNow(t().guideStopped);
+  }
+
+  /** One photo + detection while guidance is off ("describe what is in front of me"). */
+  async function snapshot() {
+    if (runningRef.current) return;
+    if (!perm?.granted && !(await requestPerm()).granted) return;
+    // the camera view needs a moment to appear after the screen opens
+    for (let i = 0; i < 20 && !cam.current; i++) await new Promise((r) => setTimeout(r, 100));
+    try {
+      const photo = await cam.current?.takePictureAsync({ quality: 0.3, skipProcessing: true, shutterSound: false });
+      if (!photo) return;
+      const found = await detect(photo.uri, true);
+      setDets(found);
+      setSeenNow(found);
+    } catch (e) {
+      console.warn('[guide] snapshot failed', e);
+    }
   }
 
   useEffect(() => {
-    controls.guide = { start, stop };
+    controls.guide = { start, stop, isRunning: () => runningRef.current, snapshot };
     return () => {
       controls.guide = undefined;
     };
   });
   useEffect(() => {
-    if (!focused && runningRef.current) void stop();
+    // leaving the screen (e.g. for a translation) stops the camera; the controller restarts it after
+    if (!focused && runningRef.current) void stop(true);
   }, [focused]);
 
   const near = glasses.distanceCm != null && glasses.distanceCm < 100;
@@ -187,6 +211,21 @@ export default function GuideScreen() {
         )}
       </View>
 
+      {!!target && (
+        <View style={styles.navCard} accessible accessibilityLiveRegion="polite" accessibilityLabel={s.targetSearching(labelName(target, lang))}>
+          <Txt size={13} weight="700" color={C.accent}>{s.navTitle}</Txt>
+          <Txt size={20} weight="800">{s.targetSearching(labelName(target, lang))}</Txt>
+        </View>
+      )}
+
+      <View style={[styles.quick, { flexDirection: row }]}>
+        <QuickBtn label={s.qaSee} onPress={() => void runCommand('describe', false)} />
+        <QuickBtn label={s.qaRead} onPress={() => void runCommand('read', false)} />
+        <QuickBtn label={s.qaWhere} onPress={() => void answer('where')} />
+        <QuickBtn label={s.qaWeather} onPress={() => void sayWeather()} />
+        <QuickBtn label={s.qaSos} danger onPress={startSos} />
+      </View>
+
       {nav.active && (
         <View style={styles.navCard} accessible accessibilityLiveRegion="polite" accessibilityLabel={`${s.navTitle}: ${nav.destination}. ${nav.next}`}>
           <Txt size={13} weight="700" color={C.accent}>{`${s.navTitle} · ${nav.destination}`}</Txt>
@@ -208,7 +247,22 @@ export default function GuideScreen() {
   );
 }
 
+/** Small one-tap shortcut under the camera (the same actions exist by voice). */
+function QuickBtn({ label, onPress, danger }: { label: string; onPress: () => void; danger?: boolean }) {
+  return (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel={label}
+      onPress={onPress}
+      style={({ pressed }) => [styles.quickBtn, danger && { borderColor: C.danger }, pressed && { opacity: 0.6 }]}>
+      <Txt size={13} weight="700" center color={danger ? C.danger : C.text} numberOfLines={2}>{label}</Txt>
+    </Pressable>
+  );
+}
+
 const styles = StyleSheet.create({
+  quick: { marginTop: S.m, gap: S.xs },
+  quickBtn: { flex: 1, minHeight: 52, borderRadius: R.m, borderWidth: 1, borderColor: C.line, backgroundColor: C.surface, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 4 },
   camBox: { flex: 1, borderRadius: R.l, overflow: 'hidden', backgroundColor: C.surface },
   camHint: { alignItems: 'center', justifyContent: 'center', backgroundColor: 'rgba(11,11,12,0.55)' },
   box: { position: 'absolute', borderWidth: 3, borderRadius: 8 },

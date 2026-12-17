@@ -6,7 +6,7 @@ export type Command =
   | { kind: 'translate' }
   | { kind: 'history' }
   | { kind: 'settings' }
-  | { kind: 'search'; labels: string[] }
+  | { kind: 'search'; labels: string[]; daysAgo: number; part: DayPart }
   | { kind: 'whereWas'; labels: string[] }
   | { kind: 'battery' }
   | { kind: 'sos' }
@@ -21,6 +21,14 @@ export type Command =
   | { kind: 'stopNav' }
   | { kind: 'savePlace'; name: string }
   | { kind: 'repeat' }
+  | { kind: 'read' }
+  | { kind: 'qr' }
+  | { kind: 'weather' }
+  | { kind: 'findPhone' }
+  | { kind: 'micOn' }
+  | { kind: 'micOff' }
+  | { kind: 'clearHistory' }
+  | { kind: 'deleteReminder'; text: string }
   | { kind: 'unknown' };
 
 export type AskTopic = 'temp' | 'hum' | 'time' | 'date' | 'where' | 'ahead' | 'light' | 'see';
@@ -31,7 +39,7 @@ function norm(s: string) {
     .toLowerCase()
     .normalize('NFD')
     .replace(/[̀-ͯ]/g, '')
-    .replace(/[ً-ْـ]/g, '')
+    .replace(/[ً-ٕـ]/g, '') // harakat + the hamza marks NFD splits off (أ → ا + ٔ)
     .replace(/[أإآ]/g, 'ا')
     .replace(/ة/g, 'ه')
     .replace(/ى/g, 'ي')
@@ -39,13 +47,13 @@ function norm(s: string) {
 }
 
 const ASK: [AskTopic, string[]][] = [
-  ['see', ['ماذا امامي', 'ما امامي', 'شنو قدامي', 'واش قدامي', 'واش كاين قدامي', 'ماذا تري', 'what is in front', 'whats in front', 'what s in front', 'what do you see', 'qu y a t il devant', 'que vois tu', 'devant moi']],
+  ['see', ['صف ', 'وصف', 'decris', 'describe', 'ماذا امامي', 'ما امامي', 'شنو قدامي', 'واش قدامي', 'واش كاين قدامي', 'ماذا تري', 'what is in front', 'whats in front', 'what s in front', 'what do you see', 'qu y a t il devant', 'que vois tu', 'devant moi']],
   ['temp', ['حراره', 'سخون', 'temperature', 'how hot', 'how cold', 'fait il chaud', 'fait il froid']],
   ['hum', ['رطوبه', 'humidity', 'humidite']],
   ['time', ['كم الساعه', 'الساعه كم', 'شحال الساعه', 'قداش الساعه', 'الوقت', 'what time', 'time is it', 'quelle heure', 'l heure']],
   ['date', ['التاريخ', 'اي يوم', 'ما اليوم', 'واش من نهار', 'what day', 'the date', 'quel jour', 'la date', 'on est quel']],
-  ['ahead', ['كم المسافه', 'المسافه', 'how far', 'distance']],
-  ['light', ['مظلم', 'ظلام', 'ليل ام نهار', 'is it dark', 'is it night', 'fait il nuit', 'sombre']],
+  ['ahead', ['كم المسافه', 'المسافه', 'بعد العائق', 'how far', 'distance', 'obstacle']],
+  ['light', ['الاضاءه', 'الضوء', 'luminosite', 'lumiere', 'eclaire', 'brightness', 'light level', 'how bright', 'مظلم', 'ظلام', 'ليل ام نهار', 'is it dark', 'is it night', 'fait il nuit', 'sombre']],
 ];
 const WHERE_AM_I = ['اين انا', 'وين راني', 'وين انا', 'فين انا', 'where am i', 'ou suis je', 'ou je suis', 'on est ou'];
 const SEEN = ['ماذا رايت', 'ما رايت', 'شنو شفت', 'واش شفت', 'ماذا شاهدت', 'what did i see', 'what have i seen', 'what did i pass', 'qu ai je vu', 'qu est ce que j ai vu', 'j ai vu quoi'];
@@ -73,6 +81,16 @@ const SAVE_PLACE =
   /(احفظ هذا المكان|احفظ المكان|سجل هذا المكان|save this place|save the place|enregistre ce lieu|enregistre cet endroit)\s*(?:باسم|بإسم|ك|as|comme|sous)?\s*(.+)/i;
 
 const W = {
+  micOn: ['active le micro', 'allume le micro', 'turn on the microphone', 'turn the microphone on', 'microphone on', 'شغل الميكروفون', 'شغل المايك', 'فعل الميكروفون'],
+  micOff: ['desactive le micro', 'coupe le micro', 'eteins le micro', 'turn off the microphone', 'turn the microphone off', 'microphone off', 'اوقف الميكروفون', 'اطفئ الميكروفون', 'طفي المايك', 'اوقف المايك'],
+  findPhone: ['ou est mon telephone', 'ou est le telephone', 'where is my phone', 'find my phone', 'اين هاتفي', 'وين هاتفي', 'وين تيليفوني', 'وين التيليفون', 'اين الهاتف'],
+  clearHistory: ['efface l historique', 'supprime l historique', 'vide l historique', 'delete the history', 'clear the history', 'delete history', 'clear history', 'احذف السجل', 'امسح السجل'],
+  deleteReminder: ['supprime le rappel', 'efface le rappel', 'delete the reminder', 'remove the reminder', 'احذف التذكير', 'امسح التذكير'],
+  addReminder: ['ajoute un rappel', 'ajouter un rappel', 'nouveau rappel', 'add a reminder', 'new reminder', 'اضف تذكير', 'اضافه تذكير', 'تذكير جديد'],
+  qr: ['qr', 'code barre', 'barcode', 'كيو ار', 'الباركود'],
+  weather: ['meteo', 'weather', 'الطقس', 'الجو اليوم', 'حاله الجو'],
+  read: ['lis ', 'lire', 'read', 'اقرا'],
+  detected: ['detecte', 'detected', 'المكتشف', 'اكتشف'],
   remind: ['ذكرني', 'ذكريني', 'فكرني', 'نبهني', 'remind me', 'rappelle moi', 'rappelle toi', 'rappel moi'],
   reminders: ['تذكيراتي', 'التذكيرات', 'مواعيدي', 'my reminders', 'reminders', 'mes rappels', 'rappels'],
   scan: ['اين اذهب', 'وين نروح', 'وين نمشي', 'اي طريق', 'افحص الطريق', 'which way', 'where can i go', 'where should i go', 'scan', 'quel chemin', 'ou aller', 'ou je vais', 'par ou'],
@@ -84,7 +102,7 @@ const W = {
   battery: ['batterie', 'battery', 'بطاريه', 'الشحن'],
   stop: ['arrete', 'stop', 'pause', 'silence', 'توقف', 'اوقف', 'حبس', 'سكت'],
   start: ['demarre', 'commence', 'guide', 'lance', 'start', 'begin', 'ابدا', 'ابدء', 'وجهني', 'التوجيه', 'بدا'],
-  translate: ['tradui', 'lis', 'lire', 'translate', 'read', 'ترجم', 'اقرا', 'الترجمه'],
+  translate: ['tradui', 'translate', 'ترجم', 'الترجمه'],
   history: ['historique', 'history', 'السجل', 'التاريخ'],
   settings: ['reglage', 'parametre', 'settings', 'الاعدادات'],
 };
@@ -100,6 +118,13 @@ export function parseCommand(raw: string): Command {
   if (go?.[2]?.trim()) return { kind: 'navigate', dest: go[2].trim().replace(/[.؟?!]+$/, '').replace(/^لل/, 'ال') };
   if (has(t, ['اوقف الملاحه', 'وقف الملاحه', 'الغ الملاحه', 'stop navigation', 'arrete la navigation', 'arreter la navigation'])) return { kind: 'stopNav' };
   if (has(t, [' اعد ', ' كرر ', 'عاود', ' repeat', 'say again', 'repete'])) return { kind: 'repeat' };
+  if (has(t, W.micOff)) return { kind: 'micOff' };
+  if (has(t, W.micOn)) return { kind: 'micOn' };
+  if (has(t, W.findPhone)) return { kind: 'findPhone' };
+  if (has(t, W.clearHistory)) return { kind: 'clearHistory' };
+  if (has(t, W.deleteReminder)) return { kind: 'deleteReminder', text: raw.replace(/^.*?(rappel|reminder|التذكير)\s*/i, '').trim() };
+  // "add a reminder for my appointment tomorrow at 10" (alone: the app asks what and when)
+  if (has(t, W.addReminder)) return { kind: 'remind', text: raw };
   // first: a reminder's own text may contain any other command word ("remind me to call…")
   if (has(t, W.remind)) return { kind: 'remind', text: raw };
   if (has(t, W.cancel)) return { kind: 'cancel' };
@@ -109,16 +134,23 @@ export function parseCommand(raw: string): Command {
   if (has(t, WHERE_AM_I)) return { kind: 'ask', topic: 'where' };
   if (has(t, W.scan)) return { kind: 'scan' };
   if (has(t, W.reminders)) return { kind: 'reminders' };
-  for (const [topic, words] of ASK) if (has(t, words)) return { kind: 'ask', topic };
+  if (has(t, W.qr)) return { kind: 'qr' };
+  if (has(t, W.weather)) return { kind: 'weather' };
+  if (has(t, W.translate)) return { kind: 'translate' };
+  // "read this text", "lis ce qui est devant moi", "read the label": reading without translation
+  if (has(t, W.read)) return { kind: 'read' };
   const labels = findLabels(raw);
+  // "search the chairs detected yesterday", "show the objects detected this morning"
+  if (has(t, W.detected) || (has(t, W.search) && (daysAgoOf(t) > 0 || partOf(t) !== 'all' || has(t, ['اليوم', 'today', 'aujourd']))))
+    return { kind: 'search', labels, daysAgo: has(t, ['اليوم', 'today', 'aujourd', 'ce matin', 'ce soir', 'this morning']) ? 0 : daysAgoOf(t) || -1, part: partOf(t) };
+  for (const [topic, words] of ASK) if (has(t, words)) return { kind: 'ask', topic };
   if (has(t, W.where) && labels.length) return { kind: 'whereWas', labels };
-  if (has(t, W.search)) return { kind: 'search', labels };
+  if (has(t, W.search)) return { kind: 'search', labels, daysAgo: -1, part: 'all' };
   if (has(t, W.battery)) return { kind: 'battery' };
   if (has(t, W.stop)) return { kind: 'stop' };
-  if (has(t, W.translate)) return { kind: 'translate' };
   if (has(t, W.history)) return { kind: 'history' };
   if (has(t, W.settings)) return { kind: 'settings' };
   if (has(t, W.start)) return { kind: 'start' };
-  if (labels.length) return { kind: 'search', labels };
+  if (labels.length) return { kind: 'search', labels, daysAgo: -1, part: 'all' };
   return { kind: 'unknown' };
 }

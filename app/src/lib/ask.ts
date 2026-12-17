@@ -4,6 +4,7 @@
  */
 import { labelName } from '@/i18n/labels';
 import type { AskTopic, DayPart } from '@/lib/commands';
+import { sideOf, type Detection, type Side } from '@/lib/boxes';
 import { getGlassesStatus } from '@/lib/glasses';
 import { searchHistory } from '@/lib/history';
 import { t } from '@/lib/i18n';
@@ -11,11 +12,17 @@ import { getPosition, placeName } from '@/lib/location';
 import { getSettings } from '@/lib/settings';
 import { say } from '@/lib/speech';
 
-let seenNow: { labels: string[]; at: number } = { labels: [], at: 0 };
+type Seen = { label: string; side: Side };
+let seenNow: { items: Seen[]; at: number } = { items: [], at: 0 };
 
-/** Guide screen: what the camera sees right now (for "what is in front of me?"). */
-export function setSeenNow(labels: string[]) {
-  seenNow = { labels, at: Date.now() };
+/** Guide screen: what the camera sees right now (for "what is in front of me?" / "describe"). */
+export function setSeenNow(found: Detection[]) {
+  seenNow = { items: found.map((d) => ({ label: d.label, side: sideOf(d) })), at: Date.now() };
+}
+
+/** True when the camera looked less than 5 s ago. */
+export function seenIsFresh() {
+  return Date.now() - seenNow.at < 5000;
 }
 
 export async function answer(topic: AskTopic): Promise<void> {
@@ -47,10 +54,13 @@ export async function answer(topic: AskTopic): Promise<void> {
       return say(place ? s.youAreAt(place) : s.placeUnknown);
     }
     case 'see': {
-      const fresh = Date.now() - seenNow.at < 5000;
-      if (!fresh || !seenNow.labels.length) return say(s.iSeeNothing);
-      const names = [...new Set(seenNow.labels)].map((l) => labelName(l, lang));
-      return say(s.iSee(names.join('، ')));
+      // "a chair ahead, a person on the right" + the measured distance when the glasses are on
+      if (!seenIsFresh() || !seenNow.items.length) return say(s.iSeeNothing);
+      const parts = [...new Map(seenNow.items.map((x) => [`${x.label}|${x.side}`, x])).values()].map(
+        (x) => `${labelName(x.label, lang)} ${s[x.side]}`,
+      );
+      const dist = g.connected && g.distanceCm != null && g.distanceCm < 390 ? ` ${s.aheadIs(g.distanceCm)}` : '';
+      return say(s.iSee(parts.join('، ')) + dist);
     }
   }
 }

@@ -1,6 +1,8 @@
 /**
  * Fingerprint lock shown when the app opens (and again when it comes back after a while).
- * Falls back to the phone's own PIN / pattern. Everything is spoken, and the whole screen is
+ * Falls back to the phone's own PIN / pattern. Android's own secure prompt does the check:
+ * the app never sees nor stores the fingerprint or the phone code.
+ * Two buttons: "Unlock" (asks again) and "Cancel" (leaves without opening the protected screens). Everything is spoken, and the whole screen is
  * one big button, so a blind user does not need to find anything.
  *
  * The glasses, fall detection, SOS and reminders keep working while this is shown:
@@ -8,7 +10,7 @@
  */
 import * as LocalAuthentication from 'expo-local-authentication';
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { AppState, Pressable, StyleSheet, View } from 'react-native';
+import { AppState, BackHandler, Pressable, StyleSheet, View } from 'react-native';
 
 import { C, S, Txt } from '@/components/kit';
 import { t, useT } from '@/lib/i18n';
@@ -85,25 +87,39 @@ export function LockGate({ children }: { children: React.ReactNode }) {
   if (!lockEnabled || unlocked) return <>{children}</>;
 
   return (
-    <Pressable
-      style={styles.root}
-      accessibilityRole="button"
-      accessibilityLabel={`${s.locked}. ${s.unlockBtn}`}
-      onPress={() => void unlock()}>
-      <View style={styles.ring}>
-        <View style={styles.print} />
-      </View>
-      <Txt size={30} weight="800" center>{s.locked}</Txt>
-      <Txt size={18} center color={C.muted} style={{ paddingHorizontal: S.xl }}>{message || s.unlockPrompt}</Txt>
-      <View style={styles.btn}>
-        <Txt size={20} weight="800" center color={C.onAccent}>{s.unlockBtn}</Txt>
-      </View>
-    </Pressable>
+    <View style={styles.root}>
+      <Pressable
+        style={styles.top}
+        accessibilityRole="button"
+        accessibilityLabel={`${s.locked}. ${s.unlockBtn}`}
+        onPress={() => void unlock()}>
+        <View style={styles.ring}>
+          <View style={styles.print} />
+        </View>
+        <Txt size={30} weight="800" center>{s.locked}</Txt>
+        <Txt size={18} center color={C.muted} style={{ paddingHorizontal: S.xl }}>{message || s.unlockPrompt}</Txt>
+        <View style={styles.btn}>
+          <Txt size={20} weight="800" center color={C.onAccent}>{s.unlockBtn}</Txt>
+        </View>
+      </Pressable>
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel={s.cancel}
+        onPress={() => {
+          void sayNow(t().cancelled);
+          BackHandler.exitApp();
+        }}
+        style={styles.cancel}>
+        <Txt size={18} weight="700" center color={C.muted}>{s.cancel}</Txt>
+      </Pressable>
+    </View>
   );
 }
 
 const styles = StyleSheet.create({
-  root: { flex: 1, backgroundColor: C.bg, alignItems: 'center', justifyContent: 'center', gap: S.l },
+  root: { flex: 1, backgroundColor: C.bg },
+  top: { flex: 1, alignItems: 'center', justifyContent: 'center', gap: S.l },
+  cancel: { marginHorizontal: S.xl, marginBottom: S.xl, paddingVertical: 18, borderRadius: 22, borderWidth: 1.5, borderColor: C.line },
   ring: { width: 120, height: 120, borderRadius: 60, borderWidth: 3, borderColor: C.accent, alignItems: 'center', justifyContent: 'center' },
   print: { width: 54, height: 70, borderRadius: 27, borderWidth: 6, borderColor: C.accent },
   btn: { marginTop: S.l, backgroundColor: C.accent, borderRadius: 22, paddingHorizontal: 40, paddingVertical: 20, minWidth: 240 },

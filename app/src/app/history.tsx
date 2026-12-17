@@ -5,18 +5,29 @@ import { FlatList, Linking, Pressable, ScrollView, StyleSheet, View } from 'reac
 import { C, Chip, Field, R, S, Screen, Segmented, Txt, useDir } from '@/components/kit';
 import { findLabels, labelName } from '@/i18n/labels';
 import { controls, whenText } from '@/lib/controller';
-import { clearHistory, mapLink, onHistoryChange, searchHistory, type HistoryEntry } from '@/lib/history';
+import { clearHistory, deleteHistory, mapLink, onHistoryChange, searchHistory, type HistoryEntry } from '@/lib/history';
+import { confirmOnScreen } from '@/lib/confirm';
+import { say } from '@/lib/speech';
 import { dayName, dayRange, inPart, partName, sayWhatISaw } from '@/lib/ask';
 import type { DayPart } from '@/lib/commands';
-import { useT } from '@/lib/i18n';
+import { t, useT } from '@/lib/i18n';
 import { useSettings } from '@/lib/settings';
 
-/** Days back: 0 = today … 6; -1 = every day. */
+/** Days back: 0 = today … 6; -1 = every day; -2 = the date typed in the date field. */
 type Day = number;
 
-function fetchItems(q: string, day: Day, part: DayPart) {
+/** "15/12/2026", "15/12", "15-12-26" → start of that day, or null. */
+function parseDate(v: string): number | null {
+  const m = v.trim().replace(/[٠-٩]/g, (c) => String('٠١٢٣٤٥٦٧٨٩'.indexOf(c))).match(/^(\d{1,2})[/.-](\d{1,2})(?:[/.-](\d{2,4}))?$/);
+  if (!m) return null;
+  const y = m[3] ? (m[3].length === 2 ? 2000 + Number(m[3]) : Number(m[3])) : new Date().getFullYear();
+  const d = new Date(y, Number(m[2]) - 1, Number(m[1]));
+  return d.getDate() === Number(m[1]) ? d.getTime() : null;
+}
+
+function fetchItems(q: string, day: Day, part: DayPart, date: number | null = null) {
   const labels = findLabels(q);
-  const range = day < 0 ? {} : dayRange(day);
+  const range = day === -2 ? (date != null ? { from: date, to: date + 86_400_000 - 1 } : {}) : day < 0 ? {} : dayRange(day);
   return searchHistory({ labels, text: labels.length ? undefined : q, ...range }).then((list) =>
     list.filter((e) => inPart(e.ts, part)),
   );
@@ -39,6 +50,8 @@ export default function HistoryScreen() {
   const [day, setDay] = useState<Day>(-1);
   const [part, setPart] = useState<DayPart>('all');
   const [items, setItems] = useState<HistoryEntry[]>([]);
+  const [dateText, setDateText] = useState('');
+  const date = parseDate(dateText);
   const [tick, setTick] = useState(0);
 
   // Re-query when the tab opens, the filters change, or a new entry is saved.
@@ -46,20 +59,33 @@ export default function HistoryScreen() {
   useEffect(() => {
     if (!focused) return;
     let live = true;
-    void fetchItems(query, day, part).then((res) => live && setItems(res));
+    void fetchItems(query, day, part, date).then((res) => live && setItems(res));
     return () => {
       live = false;
     };
-  }, [focused, query, day, part, tick]);
+  }, [focused, query, day, part, date, tick]);
+
+  async function removeOne(e: HistoryEntry) {
+    if (!(await confirmOnScreen(t().confirmDeleteEntry))) return;
+    await deleteHistory(e.id);
+    void say(t().entryDeleted);
+  }
+
+  async function removeAll() {
+    if (!(await confirmOnScreen(t().confirmClearHistory))) return;
+    await clearHistory();
+    void say(t().historyCleared);
+  }
 
   useEffect(() => {
     controls.history = {
-      search: async (labels) => {
+      // voice: "search the chairs detected yesterday", "objects detected this morning"
+      search: async (labels, daysAgo = -1, dayPart = 'all') => {
         const q = labels.length ? labelName(labels[0], lang) : '';
         setQuery(q);
-        setDay(-1);
-        setPart('all');
-        return (await fetchItems(q, -1, 'all')).length;
+        setDay(daysAgo);
+        setPart(dayPart);
+        return (await fetchItems(q, daysAgo, dayPart)).length;
       },
     };
     return () => {
@@ -91,7 +117,12 @@ export default function HistoryScreen() {
           {[0, 1, 2, 3, 4, 5, 6].map((d) => (
             <Chip key={d} label={dayName(d)} active={day === d} onPress={() => setDay(d)} />
           ))}
+          <Chip label={s.dateChip} active={day === -2} onPress={() => setDay(-2)} />
         </ScrollView>
+        {day === -2 && (
+          <Field label={s.dateField} placeholder="15/12/2026" value={dateText} onChangeText={setDateText} keyboardType="numbers-and-punctuation" />
+        )}
+        {day === -2 && !!dateText && date == null && <Txt size={14} color={C.danger}>{s.badDate}</Txt>}
         <Segmented<DayPart>
           value={part}
           onChange={setPart}
@@ -116,7 +147,7 @@ export default function HistoryScreen() {
         ItemSeparatorComponent={() => <View style={styles.sep} />}
         ListFooterComponent={
           items.length ? (
-            <Pressable accessibilityRole="button" onPress={() => void clearHistory()} style={styles.clear} hitSlop={8}>
+            <Pressable accessibilityRole="button" onPress={() => void removeAll()} style={styles.clear} hitSlop={8}>
               <Txt size={15} weight="700" center color={C.danger}>{s.clearAll}</Txt>
             </Pressable>
           ) : undefined
@@ -141,6 +172,14 @@ export default function HistoryScreen() {
                   <Txt size={14} weight="700" color={C.accent}>{s.mapShort}</Txt>
                 </Pressable>
               )}
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel={`${s.deleteWord}: ${title(item)}`}
+                onPress={() => void removeOne(item)}
+                style={styles.mapBtn}
+                hitSlop={6}>
+                <Txt size={14} weight="700" color={C.danger}>✕</Txt>
+              </Pressable>
             </View>
           );
         }}

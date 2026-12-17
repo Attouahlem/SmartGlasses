@@ -5,14 +5,16 @@ import { ActivityIndicator, ScrollView, StyleSheet, View } from 'react-native';
 
 import { Button, C, Label, R, S, Screen, Segmented, Txt } from '@/components/kit';
 import { LANGS, type Lang } from '@/i18n/strings';
-import { controls } from '@/lib/controller';
+import { controls, type ReadMode } from '@/lib/controller';
 import { addHistory } from '@/lib/history';
 import { t, useT } from '@/lib/i18n';
 import { getPosition } from '@/lib/location';
 import { getSettings, updateSettings, useSettings } from '@/lib/settings';
 import { sayNow } from '@/lib/speech';
 import { useGlasses } from '@/lib/glasses';
-import { readText, translate } from '@/lib/translate';
+import { guessLang, readText, translate } from '@/lib/translate';
+
+type Mode = 'text' | 'qr';
 
 export default function TranslateScreen() {
   const s = useT();
@@ -25,10 +27,46 @@ export default function TranslateScreen() {
   const [original, setOriginal] = useState('');
   const [result, setResult] = useState('');
   const [error, setError] = useState('');
+  const [mode, setMode] = useState<Mode>('text');
+  /** Waiting for a QR code: resolved by the camera's barcode callback. */
+  const qrWait = useRef<((v: string | null) => void) | null>(null);
 
-  async function run() {
+  async function waitForCamera() {
+    for (let i = 0; i < 30 && !cam.current; i++) await new Promise((r) => setTimeout(r, 100));
+  }
+
+  /** QR code: the camera scans continuously; the first code seen within 12 s is read aloud. */
+  async function scanQr() {
+    setMode('qr');
+    setError('');
+    setResult('');
+    setOriginal('');
+    void sayNow(t().qrScanning);
+    const value = await new Promise<string | null>((resolve) => {
+      qrWait.current = resolve;
+      setTimeout(() => {
+        if (qrWait.current === resolve) {
+          qrWait.current = null;
+          resolve(null);
+        }
+      }, 12_000);
+    });
+    if (!value) {
+      setError(t().qrNone);
+      await sayNow(t().qrNone);
+      return;
+    }
+    setResult(value);
+    await sayNow(t().qrRead(value));
+    void addHistory('text', 'QR', value.slice(0, 200), await getPosition());
+  }
+
+  async function run(how: ReadMode = 'translate') {
     if (busy) return;
     if (!perm?.granted && !(await requestPerm()).granted) return;
+    if (how === 'qr') return scanQr();
+    setMode('text');
+    await waitForCamera();
     setBusy(true);
     setError('');
     try {
@@ -42,10 +80,16 @@ export default function TranslateScreen() {
         void sayNow(t().noText);
         return;
       }
+      if (how === 'read') {
+        // reading only (a label, a medicine box…): in the text's own language
+        await sayNow(text, guessLang(text));
+        void addHistory('text', text.slice(0, 200), '', await getPosition());
+        return;
+      }
       const to = getSettings().translateTo;
       const tr = await translate(text, to);
       setResult(tr);
-      void sayNow(tr, to);
+      await sayNow(tr, to);
       void addHistory('text', text.slice(0, 200), tr.slice(0, 200), await getPosition());
     } catch (e) {
       // e.g. translation model not downloaded yet and no internet
@@ -66,9 +110,43 @@ export default function TranslateScreen() {
     <Screen
       title={s.tabTranslate}
       subtitle={s.translateHint}
-      footer={<Button label={s.readText} onPress={() => void run()} disabled={busy} />}>
-      <View style={styles.camBox}>
-        {perm?.granted && focused ? <CameraView ref={cam} style={StyleSheet.absoluteFill} facing="back" enableTorch={glasses.night === true} /> : null}
+      footer={
+        mode === 'qr' ? (
+          <Button label={s.scanQrBtn} onPress={() => void run('qr')} />
+        ) : (
+          <View style={{ gap: S.s }}>
+            <Button label={s.readText} onPress={() => void run('translate')} disabled={busy} />
+            <Button kind="secondary" label={s.readAloudBtn} onPress={() => void run('read')} disabled={busy} />
+          </View>
+        )
+      }>
+      <Segmented<Mode>
+        value={mode}
+        onChange={setMode}
+        options={[
+          { value: 'text', label: s.textMode },
+          { value: 'qr', label: s.qrMode },
+        ]}
+      />
+      <View style={[styles.camBox, { marginTop: S.m }]}>
+        {perm?.granted && focused ? (
+          <CameraView
+            ref={cam}
+            style={StyleSheet.absoluteFill}
+            facing="back"
+            enableTorch={glasses.night === true}
+            barcodeScannerSettings={{ barcodeTypes: ['qr'] }}
+            onBarcodeScanned={
+              mode === 'qr'
+                ? ({ data }) => {
+                    const done = qrWait.current;
+                    qrWait.current = null;
+                    done?.(data);
+                  }
+                : undefined
+            }
+          />
+        ) : null}
         {busy && (
           <View style={[StyleSheet.absoluteFill, styles.dim]}>
             <ActivityIndicator size="large" color={C.accent} />
@@ -76,6 +154,7 @@ export default function TranslateScreen() {
         )}
       </View>
 
+      {mode === 'text' && (
       <View style={{ gap: S.s, marginTop: S.m }}>
         <Label>{s.translateTo}</Label>
         <Segmented<Lang>
@@ -84,6 +163,7 @@ export default function TranslateScreen() {
           options={LANGS.map((l) => ({ value: l.code, label: l.name }))}
         />
       </View>
+      )}
 
       {(result || original || error) && (
         <ScrollView style={styles.result} contentContainerStyle={{ gap: S.s, padding: S.m }}>

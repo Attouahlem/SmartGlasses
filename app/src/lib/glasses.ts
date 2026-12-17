@@ -46,6 +46,10 @@ const eventListeners = new Set<(e: Event) => void>();
 
 let ws: WebSocket | null = null;
 let host = '';
+let port = GLASSES_PORT;
+let watchdog: ReturnType<typeof setInterval> | null = null;
+/** No status for this long on an open socket = the Pi is gone (Wi-Fi lost without a clean close). */
+const SILENCE_MS = 6000;
 let retryTimer: ReturnType<typeof setTimeout> | null = null;
 let started = false;
 const pending = new Map<number, (cm: number | null) => void>();
@@ -100,11 +104,11 @@ function connect() {
   ws?.close();
   ws = null;
   if (!host) return;
-  const sock = new WebSocket(`ws://${host}:${GLASSES_PORT}`);
+  const sock = new WebSocket(`ws://${host}:${port}`);
   ws = sock;
   sock.onopen = () => {
     if (ws !== sock) return;
-    setStatus({ connected: true });
+    setStatus({ connected: true, lastUpdate: Date.now() });
     emit({ type: 'connection', connected: true });
   };
   sock.onmessage = (e) => ws === sock && onMessage(String(e.data));
@@ -124,14 +128,28 @@ export function startGlasses() {
   started = true;
   const apply = () => {
     const h = getSettings().glassesHost.trim();
-    if (h === host) return;
+    const p = getSettings().glassesPort || GLASSES_PORT;
+    if (h === host && p === port) return;
     host = h;
+    port = p;
     if (retryTimer) clearTimeout(retryTimer);
     retryTimer = null;
     connect();
   };
   subscribeSettings(apply);
   apply();
+  // connection monitoring: a socket that stays open but silent is closed, which announces the loss
+  watchdog ??= setInterval(() => {
+    if (!status.connected || Date.now() - status.lastUpdate < SILENCE_MS) return;
+    const dead = ws;
+    ws = null; // its onclose is ignored from now on
+    try {
+      dead?.close();
+    } catch {}
+    emit({ type: 'connection', connected: false });
+    setStatus({ connected: false });
+    scheduleRetry();
+  }, 2000);
 }
 
 export function sendToGlasses(msg: { type: 'vibrate' | 'beep'; ms: number } | { type: 'led'; mode: 'auto' | 'on' | 'off' }) {

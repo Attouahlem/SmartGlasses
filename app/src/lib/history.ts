@@ -103,6 +103,11 @@ export async function lastSeen(label: string): Promise<HistoryEntry | null> {
   );
 }
 
+export async function deleteHistory(id: number) {
+  await (await db()).runAsync('DELETE FROM history WHERE id = ?', id);
+  listeners.forEach((l) => l());
+}
+
 export async function clearHistory() {
   await (await db()).runAsync('DELETE FROM history');
   listeners.forEach((l) => l());
