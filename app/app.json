@@ -2,7 +2,7 @@
   "expo": {
     "name": "Smart Glasses",
     "slug": "smart-glasses",
-    "version": "1.0.0",
+    "version": "2.1.0",
     "orientation": "portrait",
     "icon": "./assets/images/icon.png",
     "scheme": "smartglasses",
@@ -19,6 +19,7 @@
       },
       "predictiveBackGestureEnabled": false,
       "package": "dz.vision.smartglasses",
+      "versionCode": 3,
       "permissions": [
         "CAMERA",
         "RECORD_AUDIO",
@@ -26,6 +27,7 @@
         "ACCESS_COARSE_LOCATION",
         "SEND_SMS",
         "CALL_PHONE",
+        "READ_PHONE_STATE",
         "VIBRATE",
         "INTERNET",
         "ACCESS_NETWORK_STATE",

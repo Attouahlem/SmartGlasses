@@ -17,8 +17,13 @@ export async function requestEmergencyPermissions(): Promise<boolean> {
   const res = await PermissionsAndroid.requestMultiple([
     PermissionsAndroid.PERMISSIONS.SEND_SMS,
     PermissionsAndroid.PERMISSIONS.CALL_PHONE,
+    // Same "Phone" group as CALL_PHONE (no extra dialog); optional, only used to pick a SIM.
+    PermissionsAndroid.PERMISSIONS.READ_PHONE_STATE,
   ]);
-  return Object.values(res).every((r) => r === PermissionsAndroid.RESULTS.GRANTED);
+  return (
+    res[PermissionsAndroid.PERMISSIONS.SEND_SMS] === PermissionsAndroid.RESULTS.GRANTED &&
+    res[PermissionsAndroid.PERMISSIONS.CALL_PHONE] === PermissionsAndroid.RESULTS.GRANTED
+  );
 }
 
 async function has(p: (typeof PermissionsAndroid.PERMISSIONS)[keyof typeof PermissionsAndroid.PERMISSIONS]) {
