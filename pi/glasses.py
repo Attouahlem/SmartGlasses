@@ -16,7 +16,7 @@ Pins (BCM numbering, physical pin in brackets) - see WIRING.md:
   MPU-6050 SDA/SCL    GPIO2/3 [3/5]   GPS TX -> RXD GPIO15 [10], GPS RX -> TXD GPIO14 [8]
 
 TRIAL MODE (--trial): temporary test build WITHOUT resistors - see WIRING-TRIAL.md.
-  No LEDs / buzzer (beep -> vibration), HC-SR04 on 3.3 V, LDR (to GND) and DHT21 use the
+  No LEDs (unless --led) / buzzer (beep -> vibration), HC-SR04 on 3.3 V, LDR (to GND) and DHT21 use the
   Pi's internal pull-ups. Same GPIO pins as the main build.
 """
 import argparse
@@ -37,6 +37,7 @@ OBSTACLE_STILL_S = 3.0    # same distance for this long -> stop warning until it
 OBSTACLE_MOVE_M = 0.10    # a change bigger than this counts as a new / moving obstacle
 
 TRIAL = False  # set by --trial (temporary build without resistors)
+TRIAL_LED = False  # set by --led: the LEDs are wired (with their resistors) in the trial build
 
 
 class NoDevice:
@@ -67,14 +68,14 @@ class Hardware:
         from gpiozero import LED, Buzzer, DigitalOutputDevice, DistanceSensor
 
         self.vibration = DigitalOutputDevice(PIN_VIBRATION)
-        if TRIAL:
+        if TRIAL and not TRIAL_LED:
             self.led = NoDevice()
             self.status_led = NoDevice()
-            self.buzzer = self.vibration  # no buzzer in trial mode: beep -> vibration pulse
         else:
             self.led = LED(PIN_LED)
             self.status_led = LED(PIN_STATUS)
-            self.buzzer = Buzzer(PIN_BUZZER)
+        # no buzzer in trial mode: beep -> vibration pulse
+        self.buzzer = self.vibration if TRIAL else Buzzer(PIN_BUZZER)
         self.sonar = self._try(lambda: DistanceSensor(echo=PIN_ECHO, trigger=PIN_TRIG, max_distance=4), "HC-SR04")
         self.ldr = self._try(ldr_input, "LDR")
         self.dht = self._try(self._make_dht, "DHT21")
@@ -402,7 +403,7 @@ class Glasses:
 def run_test(part):
     from gpiozero import LED, Buzzer, DigitalOutputDevice, DistanceSensor
     print(f"Testing {part}{' (trial mode)' if TRIAL else ''} - Ctrl+C to stop")
-    if part in ("led", "buzzer") and TRIAL:
+    if TRIAL and (part == "buzzer" or (part == "led" and not TRIAL_LED)):
         print("Not used in trial mode (needs resistors).")
         return
     if part == "led":
@@ -454,8 +455,10 @@ if __name__ == "__main__":
     ap = argparse.ArgumentParser()
     ap.add_argument("--test", choices=["led", "buzzer", "vibration", "ultrasonic", "ldr", "dht", "mpu", "gps"])
     ap.add_argument("--trial", action="store_true", help="temporary build without resistors (WIRING-TRIAL.md)")
+    ap.add_argument("--led", action="store_true", help="with --trial: the LEDs are wired with their resistors")
     args = ap.parse_args()
     TRIAL = args.trial
+    TRIAL_LED = args.led
     try:
         if args.test:
             run_test(args.test)

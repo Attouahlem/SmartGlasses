@@ -50,7 +50,7 @@ const ASK: [AskTopic, string[]][] = [
   ['see', ['صف ', 'وصف', 'decris', 'describe', 'ماذا امامي', 'ما امامي', 'شنو قدامي', 'واش قدامي', 'واش كاين قدامي', 'ماذا تري', 'what is in front', 'whats in front', 'what s in front', 'what do you see', 'qu y a t il devant', 'que vois tu', 'devant moi']],
   ['temp', ['حراره', 'سخون', 'temperature', 'how hot', 'how cold', 'fait il chaud', 'fait il froid']],
   ['hum', ['رطوبه', 'humidity', 'humidite']],
-  ['time', ['كم الساعه', 'الساعه كم', 'شحال الساعه', 'قداش الساعه', 'الوقت', 'what time', 'time is it', 'quelle heure', 'l heure']],
+  ['time', ['كم الساعه', 'الساعه كم', 'ما هي الساعه', 'الساعه الان', 'شحال الساعه', 'قداش الساعه', 'الوقت', 'what time', 'time is it', 'the time', 'quelle heure', 'l heure']],
   ['date', ['التاريخ', 'اي يوم', 'ما اليوم', 'واش من نهار', 'what day', 'the date', 'quel jour', 'la date', 'on est quel']],
   ['ahead', ['كم المسافه', 'المسافه', 'بعد العائق', 'how far', 'distance', 'obstacle']],
   ['light', ['الاضاءه', 'الضوء', 'luminosite', 'lumiere', 'eclaire', 'brightness', 'light level', 'how bright', 'مظلم', 'ظلام', 'ليل ام نهار', 'is it dark', 'is it night', 'fait il nuit', 'sombre']],
@@ -107,11 +107,26 @@ const W = {
   settings: ['reglage', 'parametre', 'settings', 'الاعدادات'],
 };
 
+/**
+ * The whole sentence only asks for the time: "الوقت", "كم الساعة الآن", "quelle heure est-il",
+ * "what's the time". Matched on the full sentence, so "where is the clock" stays an object search.
+ */
+const TIME_ONLY = [
+  /^(?:(?:قل|قولي|قول) ?(?:لي)? |اخبرني |اعطني |اعطيني |عطيني )?(?:كم |ما |شحال |قداش )?(?:هي |هو |راهي |راه )?(?:الوقت|الساعه|(?<=(?:كم|شحال|قداش) )(?:وقت|ساعه))(?: (?:كم|الان|هي|هو|راهي|دروك|درك|ضرك|من فضلك))*$/,
+  /^(?:dis moi |donne moi )?(?:(?:il|c) est )?(?:quelle |a quelle )?(?:l )?heure(?: (?:est il|il est|qu il est|est ce|maintenant|s il te plait|s il vous plait))*$/,
+  /^(?:tell me |say |give me )?(?:what )?(?:is |s )?(?:the )?(?:current )?time(?: (?:is it|it is|now|please))*$/,
+];
+export function isTimeQuestion(raw: string) {
+  const t = norm(raw).replace(/\s+/g, ' ').trim();
+  return TIME_ONLY.some((re) => re.test(t));
+}
+
 const has = (t: string, words: string[]) => words.some((w) => t.includes(w));
 
 /** Turns a recognised sentence (ar / fr / en) into a command. Order matters. */
 export function parseCommand(raw: string): Command {
   const t = ` ${norm(raw)} `;
+  if (isTimeQuestion(raw)) return { kind: 'ask', topic: 'time' };
   const save = raw.match(SAVE_PLACE);
   if (save?.[2]?.trim()) return { kind: 'savePlace', name: save[2].trim() };
   const go = raw.match(GO_TO);

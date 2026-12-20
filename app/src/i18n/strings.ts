@@ -687,7 +687,7 @@ const ar: Strings = {
   tempIs: (c) => `درجة الحرارة ${c} درجة.`,
   humIs: (h) => `الرطوبة ${h} بالمئة.`,
   noSensorData: 'النظارة غير متصلة، لذلك لا أعرف هذه المعلومة.',
-  timeIs: (hh, mm) => `الساعة الآن ${hh} و ${mm} دقيقة.`,
+  timeIs: (hh, mm) => `الساعة الآن ${arabicTime(hh, mm)}.`,
   dateIs: (d) => `اليوم هو ${d}.`,
   youAreAt: (place) => `أنت في ${place}.`,
   placeUnknown: 'لا أستطيع معرفة مكانك الآن.',
@@ -814,3 +814,11 @@ const ar: Strings = {
 
 export const STRINGS: Record<Lang, Strings> = { ar, fr, en };
 export type { Strings };
+
+/** 15:05 → "الثالثة و 5 دقائق مساءً" (said the way people say it, not "15 و 5 دقيقة"). */
+function arabicTime(hh: number, mm: number) {
+  const hours = ['الثانية عشرة', 'الواحدة', 'الثانية', 'الثالثة', 'الرابعة', 'الخامسة', 'السادسة', 'السابعة', 'الثامنة', 'التاسعة', 'العاشرة', 'الحادية عشرة'];
+  const minutes =
+    mm === 0 ? '' : mm === 1 ? ' ودقيقة' : mm === 2 ? ' ودقيقتان' : mm === 15 ? ' والربع' : mm === 30 ? ' والنصف' : ` و ${mm} ${mm <= 10 ? 'دقائق' : 'دقيقة'}`;
+  return `${hours[hh % 12]}${minutes} ${hh < 12 ? 'صباحًا' : 'مساءً'}`;
+}

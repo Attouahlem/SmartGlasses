@@ -7,7 +7,7 @@ import { Vibration } from 'react-native';
 
 import { findLabels, labelName } from '@/i18n/labels';
 import { batteryAlert, batteryPercent, cancelSos, startSos } from '@/lib/alerts';
-import { parseCommand, type DayPart } from '@/lib/commands';
+import { isTimeQuestion, parseCommand, type DayPart } from '@/lib/commands';
 import { clearHistory, lastSeen } from '@/lib/history';
 import { t } from '@/lib/i18n';
 import { placeName } from '@/lib/location';
@@ -84,13 +84,13 @@ const URGENT = new Set(['sos', 'cancel', 'stop', 'micOn']);
 /**
  * Always-on microphone. With the wake word on, a sentence is acted on only when it starts with
  * "Vision" ("Vision, what is the temperature?"); "Vision" alone → "I am listening" and one more
- * listen. Emergency words and "stop" always work.
+ * listen. Emergency words, "stop" and asking for the time ("الوقت") always work.
  */
 export async function onHandsFreeHeard(heard: string) {
   if (!getSettings().wakeWord) return runCommand(heard, true);
   const m = heard.match(WAKE);
   if (!m) {
-    if (URGENT.has(parseCommand(heard).kind)) await runCommand(heard, true);
+    if (URGENT.has(parseCommand(heard).kind) || isTimeQuestion(heard)) await runCommand(heard, true);
     return;
   }
   const rest = heard.slice(m[0].length).trim();
